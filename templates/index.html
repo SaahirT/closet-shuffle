@@ -1,115 +1,147 @@
 <!doctype html>
 <html lang="en">
-
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Closet Shuffle</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-
 <body>
-    <h1>Closet Shuffle</h1>
-    <p>Pick an outfit from your own closet.</p>
+    <main class="page">
+        <header class="page-header">
+            <h1>Closet Shuffle</h1>
+            <p>Pick an outfit from your own closet.</p>
+        </header>
 
-    {% if error %}
-    <p role="alert">{{ error }}</p>
-    {% endif %}
+        {% if error %}
+            <p role="alert">{{ error }}</p>
+        {% endif %}
 
-    {% if session.get("user_id") %}
-    <h2>My Closet</h2>
-    <p>Welcome, {{ session["username"] }}!</p>
-    <form method="get" action="{{ url_for('home') }}">
-        <input type="hidden" name="shuffle" value="1">
-        <button type="submit">Pick My Outfit</button>
-    </form>
+        {% if session.get("user_id") %}
+            <h2>My Closet</h2>
+            <p>Welcome, {{ session["username"] }}!</p>
 
-    {% if missing_categories %}
-    <p>Add an item to each missing category: {{ missing_categories | join(", ") }}.</p>
-    {% elif outfit %}
-    <h3>Your Outfit</h3>
-    <ul>
-        {% for item in outfit %}
-        <li>{{ item["category"] }}: {{ item["name"] }}</li>
-        {% endfor %}
-    </ul>
-    {% endif %}
-    <form method="post" action="{{ url_for('add_clothing') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-
-        <label for="item-name">Item name</label>
-        <input id="item-name" name="name" placeholder="White T-shirt" maxlength="80" required>
-
-        <label for="category">Category</label>
-        <select id="category" name="category" required>
-            <option value="">Choose a category</option>
-            <option>Top</option>
-            <option>Bottom</option>
-            <option>Shoes</option>
-        </select>
-
-        <button type="submit">Add item</button>
-    </form>
-
-    <ul>
-        {% for item in clothes %}
-        <li>
-            {{ item["name"] }} ({{ item["category"] }})
-
-            <details>
-                <summary>Edit</summary>
-                <form method="post" action="{{ url_for('edit_clothing', item_id=item['id']) }}">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-
-                    <label>
-                        Item name
-                        <input name="name" value="{{ item['name'] }}" maxlength="80" required>
-                    </label>
-
-                    <label>
-                        Category
-                        <select name="category" required>
-                            {% for category in ("Top", "Bottom", "Shoes") %}
-                            <option value="{{ category }}" {% if item["category"]==category %}selected{% endif %}>
-                                {{ category }}
-                            </option>
-                            {% endfor %}
-                        </select>
-                    </label>
-
-                    <button type="submit">Save changes</button>
-                </form>
-            </details>
-
-            <form method="post" action="{{ url_for('delete_clothing', item_id=item['id']) }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button type="submit">Delete</button>
+            <form method="get" action="{{ url_for('home') }}">
+                <input type="hidden" name="shuffle" value="1">
+                <button type="submit" class="button-shuffle">Pick My Outfit</button>
             </form>
-        </li>
+
+            {% if missing_categories %}
+                <p>Add an item to each missing category: {{ missing_categories | join(", ") }}.</p>
+            {% elif outfit %}
+                <h3>Your Outfit</h3>
+                <ul class="outfit-list">
+                    {% for item in outfit %}
+                        <li>{{ item["category"] }}: {{ item["name"] }}</li>
+                    {% endfor %}
+                </ul>
+            {% endif %}
+
+            <h3>Add a clothing item</h3>
+            <form class="item-form" method="post" action="{{ url_for('add_clothing') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                <label class="field" for="item-name">
+                    Item name
+                    <input id="item-name" name="name" placeholder="White T-shirt"
+                           maxlength="80" required>
+                </label>
+
+                <label class="field" for="category">
+                    Category
+                    <select id="category" name="category" required>
+                        <option value="">Choose a category</option>
+                        <option>Top</option>
+                        <option>Bottom</option>
+                        <option>Shoes</option>
+                    </select>
+                </label>
+
+                <button type="submit">Add item</button>
+            </form>
+
+            <h3>Saved clothes</h3>
+            <ul class="closet-list">
+                {% for item in clothes %}
+                    <li>
+                        <div>
+                            <strong>{{ item["name"] }}</strong> ({{ item["category"] }})
+                        </div>
+
+                        <div class="item-actions">
+                            <details>
+                                <summary>Edit</summary>
+                                <form class="item-form" method="post"
+                                      action="{{ url_for('edit_clothing', item_id=item['id']) }}">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                                    <label class="field">
+                                        Item name
+                                        <input name="name" value="{{ item['name'] }}"
+                                               maxlength="80" required>
+                                    </label>
+
+                                    <label class="field">
+                                        Category
+                                        <select name="category" required>
+                                            {% for category in ("Top", "Bottom", "Shoes") %}
+                                                <option value="{{ category }}"
+                                                    {% if item["category"] == category %}selected{% endif %}>
+                                                    {{ category }}
+                                                </option>
+                                            {% endfor %}
+                                        </select>
+                                    </label>
+
+                                    <button type="submit">Save changes</button>
+                                </form>
+                            </details>
+
+                            <form method="post"
+                                  action="{{ url_for('delete_clothing', item_id=item['id']) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="button-delete">Delete</button>
+                            </form>
+                        </div>
+                    </li>
+                {% else %}
+                    <li>Your closet is empty.</li>
+                {% endfor %}
+            </ul>
+
+            <form method="post" action="{{ url_for('logout') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="button-secondary">Sign out</button>
+            </form>
         {% else %}
-        <li>Your closet is empty.</li>
-        {% endfor %}
-    </ul>
-    <form method="post" action="{{ url_for('logout') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit">Sign out</button>
-    </form>
-    {% else %}
-    <h2>Sign in or create an account</h2>
-    <form method="post" action="{{ url_for('login') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <h2>Sign in or create an account</h2>
 
-        <label for="username">Username</label>
-        <input id="username" name="username" autocomplete="username" maxlength="30" required>
+            <form class="auth-form" method="post" action="{{ url_for('login') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-        <label for="password">Password</label>
-        <input id="password" name="password" type="password" maxlength="128" required>
+                <div class="auth-fields">
+                    <label class="field" for="username">
+                        Username
+                        <input id="username" name="username" autocomplete="username"
+                               maxlength="30" required>
+                    </label>
 
-        <button type="submit">Sign in</button>
-        <button type="submit" formaction="{{ url_for('register') }}">
-            Create account
-        </button>
-    </form>
-    {% endif %}
+                    <label class="field" for="password">
+                        Password
+                        <input id="password" name="password" type="password"
+                               maxlength="128" required>
+                    </label>
+                </div>
+
+                <div class="auth-actions">
+                    <button type="submit">Sign in</button>
+                    <button type="submit" class="button-secondary"
+                            formaction="{{ url_for('register') }}">
+                        Create account
+                    </button>
+                </div>
+            </form>
+        {% endif %}
+    </main>
 </body>
-
 </html>
