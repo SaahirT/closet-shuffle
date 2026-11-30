@@ -111,12 +111,18 @@ def color_pair_score(first, second):
     return -1
 
 
-def pick_outfit(items_by_category):
+def pick_outfit(items_by_category, previous_ids):
     best_outfit = ()
+    previous_outfit = ()
     best_score = -4
     ties = 0
 
     for outfit in product(*items_by_category.values()):
+        outfit_ids = tuple(item["id"] for item in outfit)
+        if outfit_ids == previous_ids:
+            previous_outfit = outfit
+            continue
+
         colors = [item["color"] for item in outfit]
         score = sum(
             color_pair_score(first, second)
@@ -130,13 +136,16 @@ def pick_outfit(items_by_category):
             if randrange(ties) == 0:
                 best_outfit = outfit
 
-    return best_outfit
+    return best_outfit or previous_outfit
 
 
 def explain_outfit(outfit):
     colors = [item["color"] for item in outfit if item["color"] is not None]
     if len(colors) < 2:
-        return "This outfit was picked at random. Tag at least two items in different categories to compare their colors."
+        return (
+            "There are too few tagged pieces in this outfit to compare colors. "
+            "Tag at least two items in different categories to get color matches."
+        )
 
     matches = []
     accent_pairs = []
@@ -152,7 +161,7 @@ def explain_outfit(outfit):
     reasons = [f"{match}." for match in dict.fromkeys(matches)]
     if accent_pairs:
         pairs = ", ".join(dict.fromkeys(accent_pairs))
-        reasons.append(f"The outfit also pairs different accent colors: {pairs}.")
+        reasons.append(f"Different accent colors lower the match score: {pairs}.")
     if len(colors) < len(outfit):
         reasons.append("One item has an unknown color, so only the tagged pieces were compared.")
 
@@ -161,7 +170,10 @@ def explain_outfit(outfit):
 
 @app.get("/")
 def home():
-    return render_closet()
+    response = Response(render_closet())
+    if request.args.get("shuffle") == "1":
+        response.cache_control.no_store = True
+    return response
 
 
 def render_closet(error=None, draft_name="", draft_category="", draft_color=None):
@@ -182,7 +194,7 @@ def render_closet(error=None, draft_name="", draft_category="", draft_color=None
             (user_id,),
         ).fetchall()
 
-        if request.args.get("shuffle") == "1":
+        if request.method == "GET" and request.args.get("shuffle") == "1":
             items_by_category = {category: [] for category in CATEGORIES}
 
             for item in clothes:
@@ -193,8 +205,17 @@ def render_closet(error=None, draft_name="", draft_category="", draft_color=None
             ]
 
             if not missing_categories:
-                outfit = pick_outfit(items_by_category)
+                previous_ids = tuple(session.get("last_outfit_ids", ()))
+                outfit = pick_outfit(items_by_category, previous_ids)
+                outfit_ids = tuple(item["id"] for item in outfit)
+                session["last_outfit_ids"] = list(outfit_ids)
+
                 outfit_reason = explain_outfit(outfit)
+                if outfit_ids == previous_ids:
+                    outfit_reason = (
+                        "This is the only complete outfit in your closet. "
+                        + outfit_reason
+                    )
 
     return render_template(
         "index.html",
@@ -324,6 +345,9 @@ def delete_clothing(item_id):
         )
         if result.rowcount == 0:
             abort(404)
+
+    if item_id in session.get("last_outfit_ids", ()):
+        session.pop("last_outfit_ids", None)
 
     return redirect(url_for("home"))
 
