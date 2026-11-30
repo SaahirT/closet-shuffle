@@ -1,8 +1,9 @@
 import os
 import sqlite3
 from io import BytesIO
+from itertools import combinations, product
 from pathlib import Path
-from random import choice
+from random import randrange
 
 from flask import Flask, Response, abort, g, redirect, render_template, request, session, url_for
 from flask_wtf.csrf import CSRFProtect
@@ -14,6 +15,13 @@ app.config["SECRET_KEY"] = os.environ["CLOSET_SECRET_KEY"]
 MAX_PHOTO_SIZE = 5 * 1024 * 1024
 app.config["MAX_CONTENT_LENGTH"] = 6 * 1024 * 1024
 CSRFProtect(app)
+
+CATEGORIES = ("Top", "Bottom", "Shoes")
+COLORS = (
+    "Black", "White", "Gray", "Beige", "Navy", "Brown",
+    "Blue", "Green", "Red", "Pink", "Purple", "Orange", "Yellow",
+)
+NEUTRALS = {"Black", "White", "Gray", "Beige", "Navy"}
 
 instance_dir = Path(app.instance_path)
 instance_dir.mkdir(exist_ok=True)
@@ -48,7 +56,8 @@ with app.app_context():
             id INTEGER PRIMARY KEY,
             user_id INTEGER NOT NULL REFERENCES users(id),
             name TEXT NOT NULL,
-            category TEXT NOT NULL CHECK (category IN ('Top', 'Bottom', 'Shoes'))
+            category TEXT NOT NULL CHECK (category IN ('Top', 'Bottom', 'Shoes')),
+            color TEXT
         );
 
         CREATE TABLE IF NOT EXISTS clothing_photos (
@@ -56,6 +65,14 @@ with app.app_context():
             data BLOB NOT NULL
         );
     """)
+
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        columns = {
+            column["name"] for column in db.execute("PRAGMA table_info(clothes)")
+        }
+        if "color" not in columns:
+            db.execute("ALTER TABLE clothes ADD COLUMN color TEXT")
 
 
 def read_photo(upload):
@@ -86,21 +103,78 @@ def read_photo(upload):
         raise ValueError("Choose a readable JPG, PNG, or WebP image.") from error
 
 
+def color_pair_score(first, second):
+    if first is None or second is None:
+        return 0
+    if first == second or first in NEUTRALS or second in NEUTRALS:
+        return 1
+    return -1
+
+
+def pick_outfit(items_by_category):
+    best_outfit = ()
+    best_score = -4
+    ties = 0
+
+    for outfit in product(*items_by_category.values()):
+        colors = [item["color"] for item in outfit]
+        score = sum(
+            color_pair_score(first, second)
+            for first, second in combinations(colors, 2)
+        )
+
+        if score > best_score:
+            best_outfit, best_score, ties = outfit, score, 1
+        elif score == best_score:
+            ties += 1
+            if randrange(ties) == 0:
+                best_outfit = outfit
+
+    return best_outfit
+
+
+def explain_outfit(outfit):
+    colors = [item["color"] for item in outfit if item["color"] is not None]
+    if len(colors) < 2:
+        return "This outfit was picked at random. Tag at least two items in different categories to compare their colors."
+
+    matches = []
+    accent_pairs = []
+
+    for first, second in combinations(colors, 2):
+        if first == second:
+            matches.append(f"{first} repeats across pieces")
+        elif color_pair_score(first, second) > 0:
+            matches.append(f"{first} and {second} work together because at least one is a neutral")
+        else:
+            accent_pairs.append(f"{first.lower()} and {second.lower()}")
+
+    reasons = [f"{match}." for match in dict.fromkeys(matches)]
+    if accent_pairs:
+        pairs = ", ".join(dict.fromkeys(accent_pairs))
+        reasons.append(f"The outfit also pairs different accent colors: {pairs}.")
+    if len(colors) < len(outfit):
+        reasons.append("One item has an unknown color, so only the tagged pieces were compared.")
+
+    return " ".join(reasons)
+
+
 @app.get("/")
 def home():
     return render_closet()
 
 
-def render_closet(error=None, draft_name="", draft_category=""):
+def render_closet(error=None, draft_name="", draft_category="", draft_color=None):
     user_id = session.get("user_id")
     clothes = []
-    outfit = []
+    outfit = ()
+    outfit_reason = ""
     missing_categories = []
 
     if user_id is not None:
         clothes = get_db().execute(
             """
-            SELECT id, name, category, EXISTS (
+            SELECT id, name, category, color, EXISTS (
                 SELECT 1 FROM clothing_photos WHERE item_id = clothes.id
             ) AS has_photo
             FROM clothes WHERE user_id = ? ORDER BY id
@@ -109,7 +183,7 @@ def render_closet(error=None, draft_name="", draft_category=""):
         ).fetchall()
 
         if request.args.get("shuffle") == "1":
-            items_by_category = {"Top": [], "Bottom": [], "Shoes": []}
+            items_by_category = {category: [] for category in CATEGORIES}
 
             for item in clothes:
                 items_by_category[item["category"]].append(item)
@@ -119,16 +193,20 @@ def render_closet(error=None, draft_name="", draft_category=""):
             ]
 
             if not missing_categories:
-                outfit = [choice(items) for items in items_by_category.values()]
+                outfit = pick_outfit(items_by_category)
+                outfit_reason = explain_outfit(outfit)
 
     return render_template(
         "index.html",
         clothes=clothes,
         outfit=outfit,
+        outfit_reason=outfit_reason,
         missing_categories=missing_categories,
+        colors=COLORS,
         error=error,
         draft_name=draft_name,
         draft_category=draft_category,
+        draft_color=draft_color,
     )
 
 
@@ -140,24 +218,29 @@ def add_clothing():
 
     name = request.form.get("name", "").strip()
     category = request.form.get("category", "")
+    color = request.form.get("color") or None
 
-    if not 1 <= len(name) <= 80 or category not in ("Top", "Bottom", "Shoes"):
+    if not 1 <= len(name) <= 80 or category not in CATEGORIES:
         return render_closet(
             "Enter an item name of 1–80 characters and choose a category.",
             name[:80],
             category,
+            color,
         ), 400
+
+    if color is not None and color not in COLORS:
+        return render_closet("Choose a color from the list.", name, category), 400
 
     try:
         photo = read_photo(request.files.get("photo"))
     except ValueError as error:
-        return render_closet(str(error), name, category), 400
+        return render_closet(str(error), name, category, color), 400
 
     db = get_db()
     with db:
         item = db.execute(
-            "INSERT INTO clothes (user_id, name, category) VALUES (?, ?, ?)",
-            (user_id, name, category),
+            "INSERT INTO clothes (user_id, name, category, color) VALUES (?, ?, ?, ?)",
+            (user_id, name, category, color),
         )
         if photo is not None:
             db.execute(
@@ -201,15 +284,25 @@ def edit_clothing(item_id):
 
     name = request.form.get("name", "").strip()
     category = request.form.get("category", "")
+    submitted_color = request.form.get("color")
+    color = submitted_color or None
 
-    if not 1 <= len(name) <= 80 or category not in ("Top", "Bottom", "Shoes"):
+    if not 1 <= len(name) <= 80 or category not in CATEGORIES:
         abort(400, description="Enter an item name and choose a valid category.")
+
+    if color is not None and color not in COLORS:
+        abort(400, description="Choose a color from the list.")
 
     db = get_db()
     with db:
         result = db.execute(
-            "UPDATE clothes SET name = ?, category = ? WHERE id = ? AND user_id = ?",
-            (name, category, item_id, user_id),
+            """
+            UPDATE clothes
+            SET name = ?, category = ?,
+                color = CASE WHEN ? THEN ? ELSE color END
+            WHERE id = ? AND user_id = ?
+            """,
+            (name, category, submitted_color is not None, color, item_id, user_id),
         )
         if result.rowcount == 0:
             abort(404)
