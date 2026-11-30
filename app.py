@@ -1,14 +1,18 @@
 import os
 import sqlite3
+from io import BytesIO
 from pathlib import Path
-
-from flask import Flask, abort, g, redirect, render_template, request, session, url_for
-from flask_wtf.csrf import CSRFProtect
-from werkzeug.security import check_password_hash, generate_password_hash
 from random import choice
+
+from flask import Flask, Response, abort, g, redirect, render_template, request, session, url_for
+from flask_wtf.csrf import CSRFProtect
+from PIL import Image, ImageOps
+from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ["CLOSET_SECRET_KEY"]
+MAX_PHOTO_SIZE = 5 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = 6 * 1024 * 1024
 CSRFProtect(app)
 
 instance_dir = Path(app.instance_path)
@@ -32,28 +36,62 @@ def close_db(error):
 
 
 with app.app_context():
-    get_db().execute("""
+    db = get_db()
+    db.executescript("""
         CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY,
             username TEXT NOT NULL UNIQUE COLLATE NOCASE,
             password_hash TEXT NOT NULL
-        )
-    """)
+        );
 
-
-with app.app_context():
-    get_db().execute("""
         CREATE TABLE IF NOT EXISTS clothes (
             id INTEGER PRIMARY KEY,
             user_id INTEGER NOT NULL REFERENCES users(id),
             name TEXT NOT NULL,
             category TEXT NOT NULL CHECK (category IN ('Top', 'Bottom', 'Shoes'))
-        )
+        );
+
+        CREATE TABLE IF NOT EXISTS clothing_photos (
+            item_id INTEGER PRIMARY KEY REFERENCES clothes(id) ON DELETE CASCADE,
+            data BLOB NOT NULL
+        );
     """)
+
+
+def read_photo(upload):
+    if upload is None or not upload.filename:
+        return None
+
+    data = upload.stream.read(MAX_PHOTO_SIZE + 1)
+    if len(data) > MAX_PHOTO_SIZE:
+        raise ValueError("Choose a photo up to 5 MB.")
+
+    try:
+        with Image.open(BytesIO(data), formats=("JPEG", "PNG", "WEBP")) as source:
+            if source.width * source.height > 25_000_000:
+                raise ValueError("Choose a photo up to 25 megapixels.")
+
+            photo = ImageOps.exif_transpose(source)
+            photo.thumbnail((720, 720))
+            rgba = photo.convert("RGBA")
+            background = Image.new("RGB", rgba.size, "white")
+            background.paste(rgba, mask=rgba.getchannel("A"))
+
+            output = BytesIO()
+            background.save(output, format="JPEG", quality=85)
+            return output.getvalue()
+    except Image.DecompressionBombError as error:
+        raise ValueError("Choose a photo up to 25 megapixels.") from error
+    except (OSError, SyntaxError) as error:
+        raise ValueError("Choose a readable JPG, PNG, or WebP image.") from error
 
 
 @app.get("/")
 def home():
+    return render_closet()
+
+
+def render_closet(error=None, draft_name="", draft_category=""):
     user_id = session.get("user_id")
     clothes = []
     outfit = []
@@ -61,7 +99,12 @@ def home():
 
     if user_id is not None:
         clothes = get_db().execute(
-            "SELECT id, name, category FROM clothes WHERE user_id = ? ORDER BY id",
+            """
+            SELECT id, name, category, EXISTS (
+                SELECT 1 FROM clothing_photos WHERE item_id = clothes.id
+            ) AS has_photo
+            FROM clothes WHERE user_id = ? ORDER BY id
+            """,
             (user_id,),
         ).fetchall()
 
@@ -83,6 +126,9 @@ def home():
         clothes=clothes,
         outfit=outfit,
         missing_categories=missing_categories,
+        error=error,
+        draft_name=draft_name,
+        draft_category=draft_category,
     )
 
 
@@ -96,16 +142,55 @@ def add_clothing():
     category = request.form.get("category", "")
 
     if not 1 <= len(name) <= 80 or category not in ("Top", "Bottom", "Shoes"):
-        return "Enter an item name of 1–80 characters and choose a category.", 400
+        return render_closet(
+            "Enter an item name of 1–80 characters and choose a category.",
+            name[:80],
+            category,
+        ), 400
+
+    try:
+        photo = read_photo(request.files.get("photo"))
+    except ValueError as error:
+        return render_closet(str(error), name, category), 400
 
     db = get_db()
     with db:
-        db.execute(
+        item = db.execute(
             "INSERT INTO clothes (user_id, name, category) VALUES (?, ?, ?)",
             (user_id, name, category),
         )
+        if photo is not None:
+            db.execute(
+                "INSERT INTO clothing_photos (item_id, data) VALUES (?, ?)",
+                (item.lastrowid, photo),
+            )
 
     return redirect(url_for("home"))
+
+
+@app.errorhandler(413)
+def upload_too_large(_error):
+    return render_closet("Choose a photo up to 5 MB."), 413
+
+
+@app.get("/clothes/<int:item_id>/photo")
+def clothing_photo(item_id):
+    photo = get_db().execute(
+        """
+        SELECT clothing_photos.data
+        FROM clothing_photos JOIN clothes ON clothes.id = clothing_photos.item_id
+        WHERE clothes.id = ? AND clothes.user_id = ?
+        """,
+        (item_id, session.get("user_id")),
+    ).fetchone()
+    if photo is None:
+        abort(404)
+
+    return Response(
+        photo["data"],
+        mimetype="image/jpeg",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @app.post("/clothes/<int:item_id>/edit")
@@ -156,9 +241,8 @@ def register():
     password = request.form.get("password", "")
 
     if not 3 <= len(username) <= 30 or not 8 <= len(password) <= 128:
-        return render_template(
-            "index.html",
-            error="Use 3–30 characters for your username and 8–128 for your password.",
+        return render_closet(
+            "Use 3–30 characters for your username and 8–128 for your password."
         ), 400
 
     db = get_db()
@@ -169,7 +253,7 @@ def register():
                 (username, generate_password_hash(password)),
             )
     except sqlite3.IntegrityError:
-        return render_template("index.html", error="That username is taken."), 409
+        return render_closet("That username is taken."), 409
 
     session.clear()
     session["user_id"] = user.lastrowid
@@ -189,7 +273,7 @@ def login():
     if user is None or len(password) > 128 or not check_password_hash(
         user["password_hash"], password
     ):
-        return render_template("index.html", error="Incorrect username or password."), 401
+        return render_closet("Incorrect username or password."), 401
 
     session.clear()
     session["user_id"] = user["id"]

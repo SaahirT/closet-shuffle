@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Closet Shuffle</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='photos.css') }}">
+    <script src="{{ url_for('static', filename='photo-upload.js') }}" defer></script>
 </head>
 <body>
     <main class="page">
@@ -32,30 +34,50 @@
                 <h3>Your Outfit</h3>
                 <ul class="outfit-list">
                     {% for item in outfit %}
-                        <li>{{ item["category"] }}: {{ item["name"] }}</li>
+                        <li>
+                            {% if item["has_photo"] %}
+                                <img class="outfit-photo"
+                                     src="{{ url_for('clothing_photo', item_id=item['id']) }}"
+                                     alt="" loading="lazy">
+                            {% endif %}
+                            {{ item["category"] }}: {{ item["name"] }}
+                        </li>
                     {% endfor %}
                 </ul>
             {% endif %}
 
             <h3>Add a clothing item</h3>
-            <form class="item-form" method="post" action="{{ url_for('add_clothing') }}">
+            <form class="item-form" method="post" action="{{ url_for('add_clothing') }}"
+                  enctype="multipart/form-data">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                 <label class="field" for="item-name">
                     Item name
                     <input id="item-name" name="name" placeholder="White T-shirt"
-                           maxlength="80" required>
+                           value="{{ draft_name | default('') }}" maxlength="80" required>
                 </label>
 
                 <label class="field" for="category">
                     Category
                     <select id="category" name="category" required>
                         <option value="">Choose a category</option>
-                        <option>Top</option>
-                        <option>Bottom</option>
-                        <option>Shoes</option>
+                        {% for category in ("Top", "Bottom", "Shoes") %}
+                            <option value="{{ category }}"
+                                {% if draft_category == category %}selected{% endif %}>
+                                {{ category }}
+                            </option>
+                        {% endfor %}
                     </select>
                 </label>
+
+                <div class="photo-drop-zone" id="photo-drop-zone">
+                    <label for="item-photo">Clothing photo (optional)</label>
+                    <p id="photo-help">Drop one photo here or choose a file. JPG, PNG, or WebP up to 5 MB.</p>
+                    <input id="item-photo" name="photo" type="file"
+                           accept="image/jpeg,image/png,image/webp"
+                           aria-describedby="photo-help">
+                    <p id="photo-status" role="status"></p>
+                </div>
 
                 <button type="submit">Add item</button>
             </form>
@@ -64,8 +86,15 @@
             <ul class="closet-list">
                 {% for item in clothes %}
                     <li>
-                        <div>
-                            <strong>{{ item["name"] }}</strong> ({{ item["category"] }})
+                        <div class="item-heading">
+                            {% if item["has_photo"] %}
+                                <img class="closet-photo"
+                                     src="{{ url_for('clothing_photo', item_id=item['id']) }}"
+                                     alt="" loading="lazy">
+                            {% endif %}
+                            <div>
+                                <strong>{{ item["name"] }}</strong> ({{ item["category"] }})
+                            </div>
                         </div>
 
                         <div class="item-actions">

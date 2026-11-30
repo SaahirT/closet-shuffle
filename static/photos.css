@@ -1,0 +1,75 @@
+.photo-drop-zone {
+    flex: 0 0 100%;
+    width: 100%;
+    min-width: 0;
+    padding: 14px 16px;
+    border: 1px dashed var(--muted);
+    border-radius: 12px;
+    background: var(--paper);
+}
+
+.photo-drop-zone.is-dragging,
+.photo-drop-zone:focus-within {
+    border-color: var(--forest);
+    background: var(--sage);
+}
+
+.photo-drop-zone label {
+    color: var(--forest);
+    font-weight: 650;
+}
+
+.photo-drop-zone p {
+    margin: 4px 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+
+.photo-drop-zone p:empty {
+    margin: 0;
+}
+
+.photo-drop-zone input[type="file"] {
+    width: auto;
+    margin-top: 4px;
+    padding: 4px;
+}
+
+.photo-drop-zone input::file-selector-button {
+    margin-right: 8px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--sage);
+    color: var(--forest-dark);
+    font: inherit;
+    cursor: pointer;
+}
+
+.item-heading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.closet-photo,
+.outfit-photo {
+    display: block;
+    object-fit: contain;
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.closet-photo {
+    width: 84px;
+    height: 84px;
+    flex-shrink: 0;
+}
+
+.outfit-photo {
+    width: 100%;
+    height: 150px;
+    margin-bottom: 8px;
+}
