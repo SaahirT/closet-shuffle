@@ -11,6 +11,42 @@
         </select>
     </label>
 {%- endmacro -%}
+{%- macro weather_field(field_id, selected_weather) -%}
+    <label class="field" for="{{ field_id }}">
+        Weather
+        <select id="{{ field_id }}" name="weather">
+            {% if location %}
+                <option value="live"{% if selected_weather == "live" %} selected{% endif %}>
+                    Live weather{% if live_conditions %} ({{ live_conditions | join(", ") }}){% endif %}
+                </option>
+            {% endif %}
+            <option value=""{% if not selected_weather %} selected{% endif %}>Any weather</option>
+            {% for option in weather_options %}
+                <option value="{{ option }}"{% if selected_weather == option %} selected{% endif %}>
+                    {{ option }}
+                </option>
+            {% endfor %}
+        </select>
+    </label>
+{%- endmacro -%}
+{%- macro location_form(button_label) -%}
+    <form class="location-form" method="post" action="{{ url_for('set_location') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="latitude" value="">
+        <input type="hidden" name="longitude" value="">
+        <label class="field" for="city">
+            City
+            <input id="city" name="city" placeholder="Newark" maxlength="100" autocomplete="address-level2">
+        </label>
+        <button type="submit">{{ button_label }}</button>
+        <button type="button" class="button-secondary" data-use-location>Use my location</button>
+        <p class="hint" role="status" data-location-status></p>
+    </form>
+{%- endmacro -%}
+{%- macro score_badge(score, label) -%}
+    <p class="score"><span class="score-number">{{ score }}</span><span class="score-out-of">/100</span>
+        <span class="score-label">{{ label }}</span></p>
+{%- endmacro -%}
 <!doctype html>
 <html lang="en">
 <head>
@@ -20,6 +56,8 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='photos.css') }}">
     <script src="{{ url_for('static', filename='photo-upload.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='password-toggle.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='location.js') }}" defer></script>
 </head>
 <body>
     <main class="page">
@@ -32,19 +70,46 @@
             <p role="alert">{{ error }}</p>
         {% endif %}
 
+        {% for message in get_flashed_messages() %}
+            <p class="notice" role="status">{{ message }}</p>
+        {% endfor %}
+
         {% if session.get("user_id") %}
             <h2>My Closet</h2>
             <p>Welcome, {{ session["username"] }}!</p>
 
-            <form method="get" action="{{ url_for('home') }}">
+            <section class="weather-card">
+                {% if location %}
+                    <h3>Weather in {{ location.location_name }}</h3>
+                    {% if live_summary %}
+                        <p>{{ live_summary }}</p>
+                        <p><strong>Dressing for:</strong> {{ live_conditions | join(", ") }}</p>
+                        {% for note in live_advice %}<p class="hint">{{ note }}</p>{% endfor %}
+                    {% elif live_error %}
+                        <p role="alert">{{ live_error }}</p>
+                    {% endif %}
+                    <details>
+                        <summary>Change location</summary>
+                        {{ location_form("Update city") }}
+                    </details>
+                {% else %}
+                    <h3>Get live weather</h3>
+                    <p>Set your city and outfits will be picked for today's real weather.</p>
+                    {{ location_form("Save city") }}
+                {% endif %}
+            </section>
+
+            <form class="shuffle-form" method="get" action="{{ url_for('home') }}">
                 <input type="hidden" name="shuffle" value="1">
+                {{ weather_field("shuffle-weather", weather_choice) }}
                 <button type="submit" class="button-shuffle">Pick My Outfit</button>
             </form>
 
             {% if missing_categories %}
                 <p>Add an item to each missing category: {{ missing_categories | join(", ") }}.</p>
             {% elif outfit %}
-                <h3>Your Outfit</h3>
+                <h3>Your Outfit{% if weather_label %} for {{ weather_label }} weather{% endif %}</h3>
+                {{ score_badge(outfit_score, outfit_label) }}
                 <ul class="outfit-list">
                     {% for item in outfit %}
                         <li>
@@ -61,7 +126,102 @@
                     {% endfor %}
                 </ul>
                 <p><strong>Why this outfit?</strong> {{ outfit_reason }}</p>
+                {% if tips %}
+                    <p><strong>How to make it better:</strong></p>
+                    <ul class="tips">
+                        {% for tip in tips %}<li>{{ tip }}</li>{% endfor %}
+                    </ul>
+                {% endif %}
+                {% if weather_label %}
+                    <p class="hint">Weather matching reads item names, so names like "hoodie", "shorts" or "rain boots" help.</p>
+                {% endif %}
             {% endif %}
+
+            <section class="rate-section" id="rate">
+                <h3>Rate my outfit</h3>
+                <p>Pick what you're wearing from your closet to get a score out of 100 and tips.</p>
+
+                {% if rating_result and rating_result.quality_issues %}
+                    <div class="photo-feedback" role="alert">
+                        {% for issue in rating_result.quality_issues %}<p>{{ issue }}</p>{% endfor %}
+                        <p>Retake the photo, or tick "Rate it anyway" and upload it again.</p>
+                    </div>
+                {% elif rating_result and rating_result.partial %}
+                    <div class="photo-feedback" role="status">
+                        <p>{{ rating_result.message }}</p>
+                        <form method="post" action="{{ rating_result.confirm_action }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            {% for field, value in rating_result.confirm_fields.items() %}
+                                <input type="hidden" name="{{ field }}" value="{{ value }}">
+                            {% endfor %}
+                            <button type="submit">Yes, rate just this</button>
+                        </form>
+                    </div>
+                {% elif rating_result %}
+                    <div class="photo-result">
+                        {{ score_badge(rating_result.score, rating_result.label) }}
+                        <p>{% if rating_result.from_photo %}We saw:{% else %}You picked:{% endif %}
+                            {% for piece in rating_result.pieces %}
+                                {{ piece.category }}: {{ piece.name }}{% if piece.color %} ({{ piece.color }}){% endif %}{% if not loop.last %}, {% endif %}
+                            {% endfor %}
+                            {% if rating_result.weather_text %}· rated for {{ rating_result.weather_text }} weather{% endif %}
+                        </p>
+                        {% if rating_result.tips %}
+                            <p><strong>How to make it better:</strong></p>
+                            <ul class="tips">
+                                {% for tip in rating_result.tips %}<li>{{ tip }}</li>{% endfor %}
+                            </ul>
+                        {% else %}
+                            <p>Nothing to change. This outfit works.</p>
+                        {% endif %}
+                    </div>
+                {% endif %}
+
+                {% set picked = rating_result.picked_ids if rating_result and rating_result.picked_ids else {} %}
+                {% if clothes %}
+                    <form class="item-form" method="post" action="{{ url_for('rate_closet_outfit') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        {% for category in ("Top", "Bottom", "Shoes") %}
+                            <label class="field" for="rate-{{ category | lower }}">
+                                {{ category }}
+                                <select id="rate-{{ category | lower }}" name="{{ category | lower }}_id">
+                                    <option value="">None</option>
+                                    {% for item in clothes if item["category"] == category %}
+                                        <option value="{{ item['id'] }}"{% if picked.get(category) == item['id'] %} selected{% endif %}>
+                                            {{ item["name"] }}{% if item["color"] %} ({{ item["color"] }}){% endif %}
+                                        </option>
+                                    {% endfor %}
+                                </select>
+                            </label>
+                        {% endfor %}
+                        {{ weather_field("rate-weather", rating_result.weather if rating_result and rating_result.weather is defined else weather_choice) }}
+                        <button type="submit">Rate my outfit</button>
+                    </form>
+                {% else %}
+                    <p class="hint">Add some clothes below first, then pick them here to get a rating.</p>
+                {% endif %}
+
+                {% if photo_rating_enabled %}
+                    <details class="photo-rating">
+                        <summary>Or rate a photo of your outfit</summary>
+                        <form class="item-form" method="post" action="{{ url_for('rate_outfit') }}"
+                              enctype="multipart/form-data">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <label class="field" for="rate-photo">
+                                Outfit photo
+                                <input id="rate-photo" name="photo" type="file"
+                                       accept="image/jpeg,image/png,image/webp" required>
+                            </label>
+                            {{ weather_field("rate-photo-weather", rating_result.weather if rating_result and rating_result.weather is defined else weather_choice) }}
+                            <label class="checkbox">
+                                <input type="checkbox" name="ignore_quality" value="1">
+                                Rate it anyway if the photo looks dark or blurry
+                            </label>
+                            <button type="submit">Rate photo</button>
+                        </form>
+                    </details>
+                {% endif %}
+            </section>
 
             <h3>Add a clothing item</h3>
             <form class="item-form" method="post" action="{{ url_for('add_clothing') }}"
@@ -91,11 +251,13 @@
 
                 <div class="photo-drop-zone" id="photo-drop-zone">
                     <label for="item-photo">Clothing photo (optional)</label>
-                    <p id="photo-help">Drop one photo here or choose a file. JPG, PNG, or WebP up to 5 MB.</p>
+                    <p id="photo-help">Drop one photo here or choose a file. JPG, PNG, or WebP up to 5 MB.
+                        Leave Color on Unknown and we'll read it from the photo.</p>
                     <input id="item-photo" name="photo" type="file"
                            accept="image/jpeg,image/png,image/webp"
                            aria-describedby="photo-help">
                     <p id="photo-status" role="status"></p>
+                    <img id="photo-preview" class="photo-preview" alt="Preview of the chosen photo" hidden>
                 </div>
 
                 <button type="submit">Add item</button>
@@ -123,7 +285,8 @@
                             <details>
                                 <summary>Edit</summary>
                                 <form class="item-form" method="post"
-                                      action="{{ url_for('edit_clothing', item_id=item['id']) }}">
+                                      action="{{ url_for('edit_clothing', item_id=item['id']) }}"
+                                      enctype="multipart/form-data">
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                                     <label class="field">
@@ -145,6 +308,17 @@
                                     </label>
 
                                     {{ color_field(item["color"]) }}
+
+                                    <label class="field">
+                                        {% if item["has_photo"] %}Replace photo{% else %}Add a photo{% endif %}
+                                        <input name="photo" type="file" accept="image/jpeg,image/png,image/webp">
+                                    </label>
+                                    {% if item["has_photo"] %}
+                                        <label class="checkbox">
+                                            <input type="checkbox" name="remove_photo" value="1">
+                                            Remove photo
+                                        </label>
+                                    {% endif %}
 
                                     <button type="submit">Save changes</button>
                                 </form>
@@ -179,11 +353,16 @@
                                maxlength="30" required>
                     </label>
 
-                    <label class="field" for="password">
-                        Password
-                        <input id="password" name="password" type="password"
-                               maxlength="128" required>
-                    </label>
+                    <div class="field">
+                        <label for="password">Password</label>
+                        <div class="password-row">
+                            <input id="password" name="password" type="password"
+                                   autocomplete="current-password" maxlength="128" required>
+                            <button type="button" class="button-secondary password-toggle"
+                                    data-password-toggle="password" aria-controls="password"
+                                    aria-pressed="false">Show</button>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="auth-actions">

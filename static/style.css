@@ -254,3 +254,180 @@ button:hover {
         max-width: none;
     }
 }
+/* Password show/hide */
+.password-row {
+    display: flex;
+    gap: 8px;
+}
+
+.password-toggle {
+    flex: none;
+    min-width: 72px;
+}
+
+/* Weather + outfit score */
+.shuffle-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 12px;
+}
+
+.shuffle-form .field {
+    flex: 0 1 220px;
+}
+
+.score {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    margin: 6px 0 12px;
+}
+
+.score-number {
+    color: var(--forest);
+    font-size: 2.4rem;
+    font-weight: 750;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+
+.score-out-of {
+    color: var(--muted);
+    font-weight: 600;
+}
+
+.score-label {
+    margin-left: 10px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--sage);
+    color: var(--forest-dark);
+    font-size: 0.85rem;
+    font-weight: 650;
+}
+
+.tips {
+    margin: 0 0 12px;
+    padding-left: 20px;
+}
+
+.tips li {
+    margin-bottom: 4px;
+}
+
+.hint {
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+/* Rate my outfit */
+.rate-section {
+    margin: 24px 0;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--paper);
+}
+
+.photo-feedback,
+.photo-result {
+    margin-bottom: 12px;
+}
+
+.photo-feedback p {
+    margin: 0 0 6px;
+}
+
+.photo-feedback[role="status"] {
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: var(--sage);
+}
+
+.checkbox {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.checkbox input {
+    width: auto;
+    min-height: 0;
+}
+
+.notice {
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: var(--sage);
+    color: var(--forest-dark);
+}
+
+.photo-rating {
+    margin-top: 12px;
+}
+
+.photo-rating summary {
+    color: var(--forest);
+    font-weight: 650;
+    cursor: pointer;
+}
+
+/* Live weather */
+.weather-card {
+    margin: 16px 0;
+    padding: 14px 16px;
+    border-radius: 14px;
+    background: var(--sage);
+}
+
+.weather-card h3 {
+    margin-top: 0;
+}
+
+.weather-card p {
+    margin: 4px 0;
+}
+
+.weather-card summary {
+    color: var(--forest);
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.location-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 10px;
+}
+
+.location-form .field {
+    flex: 1 1 200px;
+}
+
+.location-form [data-location-status] {
+    flex-basis: 100%;
+    margin: 0;
+}
+
+.location-form [data-location-status]:empty {
+    display: none;
+}
+
+.photo-preview {
+    display: block;
+    max-width: 160px;
+    max-height: 160px;
+    margin-top: 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    object-fit: contain;
+    background: #fff;
+}
+
+.photo-preview[hidden] {
+    display: none;
+}
