@@ -1,3 +1,5 @@
 Flask>=3.1,<4
 Flask-WTF>=1.2,<2
 Pillow>=12,<13
+anthropic>=2.15,<3
+certifi>=2024.2
